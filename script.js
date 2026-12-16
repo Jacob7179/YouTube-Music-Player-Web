@@ -7506,7 +7506,7 @@ function syncLyricsToTime(currentTime) {
     if (!lines || lines.length === 0) return;
 
     // Binary search for nearest line
-    let low = 0, high = lines.length - 1, found = 0;
+    let low = 0, high = lines.length - 1, found = -1;
     while (low <= high) {
         const mid = Math.floor((low + high) / 2);
         if (lines[mid].time <= currentTime) {
@@ -7519,6 +7519,16 @@ function syncLyricsToTime(currentTime) {
 
     const el = document.getElementById("lyricsText");
     if (!el || el.children.length === 0) return;
+
+    // No lyric is active until playback reaches the first timestamp.
+    // Also clear the previous highlight when seeking back before it.
+    if (found === -1) {
+        el.querySelectorAll(".lrc-line.highlight").forEach(line => {
+            line.classList.remove("highlight");
+        });
+        lastSyncedLyricIndex = null;
+        return;
+    }
 
     const toHighlight = el.querySelector(`.lrc-line[data-index="${found}"]`);
     if (!toHighlight) return;
