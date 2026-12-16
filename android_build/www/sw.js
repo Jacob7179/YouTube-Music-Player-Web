@@ -1,4 +1,4 @@
-const CACHE_NAME = "youtube-music-player-v1.1.1";
+const CACHE_NAME = "youtube-music-player-v1.1.2";
 const APP_SHELL = [
   "./",
   "./index.html",
