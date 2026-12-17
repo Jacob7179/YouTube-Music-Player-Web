@@ -1,31 +1,18 @@
 ﻿param(
-    [Parameter(Mandatory = $true)][string] $AndroidHome,
-    [Parameter(Mandatory = $true)][string] $ProjectRoot
+    [string] $AndroidHome,
+    [Parameter(Mandatory = $true)][string] $ProjectRoot,
+    [switch] $BuildFirst
 )
 $ErrorActionPreference = 'Stop'
 try {
     # Reject Windows command-line quoting issues before joining paths.
-    foreach ($parameterName in @('AndroidHome', 'ProjectRoot')) {
+    foreach ($parameterName in $(if ($BuildFirst) { @('ProjectRoot') } else { @('AndroidHome', 'ProjectRoot') })) {
         $pathValue = Get-Variable -Name $parameterName -ValueOnly
         if ([string]::IsNullOrWhiteSpace($pathValue) -or $pathValue.Contains('"')) {
             throw "Invalid $parameterName path received from build.bat. Check argument quoting."
         }
     }
     $ProjectRoot = [IO.Path]::GetFullPath($ProjectRoot)
-    $AndroidHome = [IO.Path]::GetFullPath($AndroidHome)
-
-    $releaseFolder = Join-Path $ProjectRoot 'android\app\build\outputs\apk\release'
-    $unsignedApk = Join-Path $releaseFolder 'app-release-unsigned.apk'
-    $signedApk = Join-Path $releaseFolder 'app-release-signed.apk'
-    if (!(Test-Path -LiteralPath $unsignedApk)) { throw "Release APK not found: $unsignedApk" }
-
-    $buildTools = Join-Path $AndroidHome 'build-tools'
-    $signer = Get-ChildItem -LiteralPath $buildTools -Directory -ErrorAction Stop |
-        Sort-Object { try { [version]($_.Name -replace '-.*$','') } catch { [version]'0.0' } } -Descending |
-        ForEach-Object { Join-Path $_.FullName 'apksigner.bat' } |
-        Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-    if (!$signer) { throw "apksigner.bat not found in $buildTools. Install Android SDK Build-Tools." }
-
     Write-Host ''
     Write-Host 'Custom release APK signing'
     Write-Host 'Keep your .jks and passwords safe: Android updates require the SAME key.'
@@ -74,6 +61,36 @@ try {
 
     $storeSecure = Read-Host 'Keystore password' -AsSecureString
     $keySecure = Read-Host 'Key password (press Enter to use keystore password)' -AsSecureString
+    if ($storeSecure.Length -eq 0) { throw 'Keystore password cannot be blank.' }
+    if ($BuildFirst) {
+        $regeneratedFolder = [IO.Path]::GetFullPath((Join-Path $ProjectRoot 'android')) + [IO.Path]::DirectorySeparatorChar
+        if ($keystore.StartsWith($regeneratedFolder, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Move the keystore outside the regenerated android folder before building.'
+        }
+        Write-Host 'Signing details collected. Starting release build...'
+        & (Join-Path $ProjectRoot 'build.bat') '--release-build-only'
+        if ($LASTEXITCODE -ne 0) { throw 'Release compilation failed.' }
+        $localProperties = Join-Path $ProjectRoot 'android\local.properties'
+        $sdkLine = Get-Content -LiteralPath $localProperties | Where-Object { $_ -match '^sdk\.dir=' } | Select-Object -First 1
+        if (!$sdkLine) { throw 'SDK location not found in local.properties.' }
+        $AndroidHome = $sdkLine.Substring(8).Replace('\\','\').Replace('\:',':')
+        $env:JAVA_HOME = Join-Path $ProjectRoot 'tools\jdk-21'
+        $env:Path = (Join-Path $env:JAVA_HOME 'bin') + ';' + $env:Path
+    }
+    $AndroidHome = [IO.Path]::GetFullPath($AndroidHome)
+
+    $releaseFolder = Join-Path $ProjectRoot 'android\app\build\outputs\apk\release'
+    $unsignedApk = Join-Path $releaseFolder 'app-release-unsigned.apk'
+    $signedApk = Join-Path $releaseFolder 'app-release-signed.apk'
+    if (!(Test-Path -LiteralPath $unsignedApk)) { throw "Release APK not found: $unsignedApk" }
+
+    $buildTools = Join-Path $AndroidHome 'build-tools'
+    $signer = Get-ChildItem -LiteralPath $buildTools -Directory -ErrorAction Stop |
+        Sort-Object { try { [version]($_.Name -replace '-.*$','') } catch { [version]'0.0' } } -Descending |
+        ForEach-Object { Join-Path $_.FullName 'apksigner.bat' } |
+        Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (!$signer) { throw "apksigner.bat not found in $buildTools. Install Android SDK Build-Tools." }
+
     $ptr1 = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($storeSecure)
     $ptr2 = [IntPtr]::Zero
     try {
@@ -91,6 +108,13 @@ try {
         & $signer verify --verbose $signedApk
         if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed.' }
         Write-Host "Signed and verified: $signedApk"
+        if ($BuildFirst) {
+            Write-Host ''
+            Write-Host '=========================================='
+            Write-Host 'BUILD SUCCESSFUL'
+            Write-Host '=========================================='
+            Write-Host "APK location: $signedApk"
+        }
     } finally {
         Remove-Item Env:YT_SIGN_STORE_PASSWORD -ErrorAction SilentlyContinue
         Remove-Item Env:YT_SIGN_KEY_PASSWORD -ErrorAction SilentlyContinue
@@ -98,6 +122,6 @@ try {
         if ($ptr2 -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr2) }
     }
 } catch {
-    Write-Error $_.Exception.Message
+    Write-Error $_.Exception.Message -ErrorAction Continue
     exit 1
 }

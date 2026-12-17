@@ -1,5 +1,31 @@
 @echo off
-setlocal EnableExtensions EnableDelayedExpansion
+setlocal EnableExtensions DisableDelayedExpansion
+cd /d "%~dp0"
+set "BUILD_SIGNED_RELEASE=0"
+if /i "%~1"=="--release-build-only" (
+    set "BUILD_SIGNED_RELEASE=1"
+    goto :build_start
+)
+REM ------------------------------------------------------------
+REM Choose between a debug APK and a custom-keystore signed APK.
+REM The private keystore must NOT be stored in the regenerated android folder.
+REM ------------------------------------------------------------
+echo.
+echo ==========================================
+echo Android APK signing mode
+echo 1. Debug APK ^(Android test key^)
+echo 2. Release APK ^(your custom keystore^)
+echo ==========================================
+choice /C 12 /N /M "Select 1 or 2: "
+if errorlevel 2 (set "BUILD_SIGNED_RELEASE=1") else (set "BUILD_SIGNED_RELEASE=0")
+
+if "%BUILD_SIGNED_RELEASE%"=="1" (
+    powershell -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0scripts\sign-release-apk.ps1" -ProjectRoot "%~dp0." -BuildFirst
+    if errorlevel 1 goto :error
+    exit /b 0
+)
+:build_start
+setlocal EnableDelayedExpansion
 
 REM ============================================================
 REM Remove the previous Android platform before starting build
@@ -616,19 +642,6 @@ echo Native splash background set to #005495.
 echo Extra startup overlay removed.
 echo.
 
-REM ------------------------------------------------------------
-REM Choose between a debug APK and a custom-keystore signed APK.
-REM The private keystore must NOT be stored in the regenerated android folder.
-REM ------------------------------------------------------------
-echo.
-echo ==========================================
-echo Android APK signing mode
-echo 1. Debug APK ^(Android test key^)
-echo 2. Release APK ^(your custom keystore^)
-echo ==========================================
-choice /C 12 /N /M "Select 1 or 2: "
-if errorlevel 2 (set "BUILD_SIGNED_RELEASE=1") else (set "BUILD_SIGNED_RELEASE=0")
-
 echo.
 cd /d "%~dp0android"
 
@@ -647,10 +660,8 @@ if "!BUILD_SIGNED_RELEASE!"=="1" (
     call gradlew.bat assembleRelease
     if errorlevel 1 goto :error
 
-    REM The PowerShell helper prompts securely for passwords and uses SDK apksigner.
-    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\\sign-release-apk.ps1" -AndroidHome "%ANDROID_HOME%" -ProjectRoot "%~dp0."
-    if errorlevel 1 goto :error
-    set "FINAL_APK=%~dp0android\\app\\build\\outputs\\apk\\release\\app-release-signed.apk"
+    REM The parent signing helper holds the credentials and signs after compilation.
+    exit /b 0
 ) else (
     echo Building debug APK...
     call gradlew.bat assembleDebug
@@ -667,7 +678,6 @@ echo APK location:
 echo !FINAL_APK!
 echo.
 
-pause
 exit /b 0
 
 :error
@@ -676,5 +686,5 @@ echo ==========================================
 echo BUILD FAILED
 echo ==========================================
 echo.
-pause
+if /i not "%~1"=="--release-build-only" pause
 exit /b 1
