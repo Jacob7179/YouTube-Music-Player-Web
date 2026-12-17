@@ -2334,6 +2334,10 @@ document.addEventListener("DOMContentLoaded", function () {
         updateAuthorName(firstSong.authorName);
     }
 
+    // Publish the restored selection as paused on Android, without autoplay.
+    if (window.Capacitor?.getPlatform?.() === "android" && getCurrentSongObject()) {
+        systemMediaSessionActivated = true;
+    }
     setupMediaSession();
 });
 
@@ -3365,11 +3369,14 @@ function handlePlayerStateChange(event) {
         // The first song is intentionally loaded without autoplay. Once it is
         // cued, read its metadata and show 0:00 / -duration immediately.
         playing = false;
-        systemMediaSessionActivated = false;
+        // Keep Android's restored paused session active when the iframe is
+        // cued. Explicit stop and empty-playlist paths still deactivate it.
+        if (window.Capacitor?.getPlatform?.() !== "android") {
+            systemMediaSessionActivated = false;
+        }
         playPauseBtn.innerHTML = ICON_PLAY;
         clearInterval(progressInterval);
         refreshTimelineWhenMetadataReady();
-        setSystemMediaPlaybackState("none");
     }
     
     // Call setupMediaSession when player state changes
