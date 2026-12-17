@@ -2792,7 +2792,7 @@ function handleSystemMediaAction(action, details = {}) {
 
         case "seekbackward": {
             const currentTime = Number(player?.getCurrentTime?.()) || 0;
-            player?.seekTo?.(Math.max(0, currentTime - 10), true);
+            player?.seekTo?.(Math.max(0, currentTime - 30), true);
             updateSystemMediaPosition(true);
             break;
         }
@@ -2801,8 +2801,8 @@ function handleSystemMediaAction(action, details = {}) {
             const currentTime = Number(player?.getCurrentTime?.()) || 0;
             const duration = Number(player?.getDuration?.()) || 0;
             const target = duration > 0
-                ? Math.min(duration, currentTime + 10)
-                : currentTime + 10;
+                ? Math.min(duration, currentTime + 30)
+                : currentTime + 30;
             player?.seekTo?.(target, true);
             updateSystemMediaPosition(true);
             break;

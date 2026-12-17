@@ -1,0 +1,34 @@
+#developerConsole[hidden], #developerConsole [hidden], #developerConsoleOpen[hidden] { display:none !important; }
+#developerConsole {
+    --dev-bg:#fff; --dev-text:#202124; --dev-border:#b9bec5;
+    --dev-control:#fff; --dev-hover:#e9edf2; --dev-log-bg:#f5f6f8;
+    --dev-log-text:#202124; --dev-divider:#dce0e5; --dev-muted:#59636f;
+    --dev-warn:#815000; --dev-error:#b42318; --dev-info:#0756a0; --dev-native:#0756a0;
+    color-scheme:light;
+    position:fixed; z-index:2147483000; inset:max(12px, env(safe-area-inset-top)) 10px max(12px, env(safe-area-inset-bottom));
+    display:flex; flex-direction:column; gap:8px; padding:14px; background:var(--dev-bg); color:var(--dev-text);
+    border:1px solid var(--dev-border); border-radius:14px; box-shadow:0 8px 40px #0006; overflow:hidden; text-align:left;
+}
+body.dark-mode #developerConsole {
+    --dev-bg:#191919; --dev-text:#eee; --dev-border:#555;
+    --dev-control:#242424; --dev-hover:#343434; --dev-log-bg:#111;
+    --dev-log-text:#ddd; --dev-divider:#ffffff15; --dev-muted:#aaa;
+    --dev-warn:#ffd166; --dev-error:#ff8888; --dev-info:#92c5ff; --dev-native:#92c5ff;
+    color-scheme:dark;
+}
+#developerConsole .dev-header, #developerConsole .dev-tools, #developerConsole .dev-command { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+#developerConsole .dev-header strong, #developerConsole .dev-command input { flex:1; min-width:0; }
+#developerConsole button, #developerConsole select, #developerConsole input, #developerConsole textarea { border:1px solid var(--dev-border); background:var(--dev-control); color:var(--dev-text); border-radius:6px; padding:6px 9px; font-size:14px; }
+#developerConsole button:hover, #developerConsole button:active { background:var(--dev-hover); }
+#developerConsole select option { color:var(--dev-text); background:var(--dev-control); }
+#developerConsole input::placeholder, #developerConsole textarea::placeholder { color:var(--dev-muted); opacity:1; }
+#developerConsole small { color:var(--dev-muted); }
+#developerConsole .dev-output, #developerConsole .dev-storage { flex:1; min-height:0; overflow:auto; }
+#developerConsole .dev-output { background:var(--dev-log-bg); color:var(--dev-log-text); padding:8px; border:1px solid var(--dev-divider); border-radius:8px; font:12px/1.55 monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+#developerConsole .dev-output div { border-bottom:1px solid var(--dev-divider); padding:4px 0; }
+#developerConsole [data-level=warn] { color:var(--dev-warn); }
+#developerConsole [data-level=error] { color:var(--dev-error); }
+#developerConsole [data-level=info] { color:var(--dev-info); }
+#developerConsole [data-level=native] { color:var(--dev-native); }
+#developerConsole .dev-storage-row { display:flex; flex-wrap:wrap; gap:6px; padding:10px 0; border-bottom:1px solid var(--dev-divider); overflow-wrap:anywhere; }
+#developerConsole .dev-storage-row strong, #developerConsole .dev-storage-row textarea { width:100%; }

@@ -1,15 +1,6 @@
 const fs = require("fs");
 const path = require("path");
 
-// This source patch was written for the 7.x native implementation only.
-const pluginPackage = path.join(__dirname, "..", "node_modules", "@capgo", "capacitor-media-session", "package.json");
-if (fs.existsSync(pluginPackage)) {
-  const version = JSON.parse(fs.readFileSync(pluginPackage, "utf8")).version;
-  if (!version.startsWith("7.")) {
-    console.warn(`Media Session ${version}: using upstream implementation; legacy headset/wake-lock patch requires revalidation.`);
-    process.exit(0);
-  }
-}
 
 
 const pluginJavaDir = path.join(
@@ -34,6 +25,39 @@ if (!fs.existsSync(serviceJavaFile) || !fs.existsSync(callbackJavaFile)) {
   console.warn("Media Session Android source was not found; skipping patch.");
   process.exit(0);
 }
+
+// Android 12 and earlier use notification PendingIntents for media controls.
+// buildMediaButtonPendingIntent expects a single action, not a bitmask.
+// Keep the combined flags in playbackStateActions (hardware/system controls).
+function patchNotificationPlayPause(file) {
+  const original = fs.readFileSync(file, "utf8");
+  const updated = original.replace(
+    /(MediaButtonReceiver\.buildMediaButtonPendingIntent\(\s*this\s*,\s*)PlaybackStateCompat\.ACTION_PLAY_PAUSE\s*\|\s*PlaybackStateCompat\.ACTION_(PLAY|PAUSE)(\s*\))/g,
+    "$1PlaybackStateCompat.ACTION_$2$3"
+  );
+  if (updated !== original) {
+    fs.writeFileSync(file, updated);
+    console.log("Media Session: fixed explicit Play/Pause notification intents.");
+  } else if (["PLAY", "PAUSE"].every(action => new RegExp(
+    "MediaButtonReceiver\\.buildMediaButtonPendingIntent\\(\\s*this\\s*,\\s*PlaybackStateCompat\\.ACTION_" + action + "\\s*\\)"
+  ).test(original))) {
+    console.log("Media Session: explicit Play/Pause notification intents already present.");
+  } else {
+    console.warn("Media Session: notification source differs; verify Play/Pause intents manually.");
+  }
+}
+patchNotificationPlayPause(serviceJavaFile);
+
+// This source patch was written for the 7.x native implementation only.
+const pluginPackage = path.join(__dirname, "..", "node_modules", "@capgo", "capacitor-media-session", "package.json");
+if (fs.existsSync(pluginPackage)) {
+  const version = JSON.parse(fs.readFileSync(pluginPackage, "utf8")).version;
+  if (!version.startsWith("7.")) {
+    console.warn(`Media Session ${version}: notification compatibility patch checked; legacy headset/wake-lock patch skipped.`);
+    process.exit(0);
+  }
+}
+
 
 let source = fs.readFileSync(serviceJavaFile, "utf8");
 let changed = false;

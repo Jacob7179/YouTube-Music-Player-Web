@@ -23,8 +23,7 @@ const manifestPath = path.join(androidRoot, "app", "src", "main", "AndroidManife
 const configXmlPath = path.join(resPath, "xml", "config.xml");
 
 if (!fs.existsSync(androidRoot)) {
-  console.warn("Android project was not found; run this script after `npx cap sync android`.");
-  process.exit(0);
+  throw new Error("Android project was not found; run this script after `npx cap sync android`.");
 }
 
 fs.mkdirSync(packagePath, { recursive: true });
@@ -80,10 +79,18 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(DeveloperDiagnostics.class);
         super.onCreate(savedInstanceState);
+        DeveloperDiagnostics.record("Activity created");
         EdgeToEdge.enable(this);
         configureBackgroundMediaPlayback();
         requestMediaNotificationPermission();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        DeveloperDiagnostics.record("Activity resumed");
     }
 
     private void configureBackgroundMediaPlayback() {
@@ -101,17 +108,20 @@ public class MainActivity extends BridgeActivity {
         webView.setKeepScreenOn(false);
         webView.resumeTimers();
         webView.onResume();
+        DeveloperDiagnostics.record("Background WebView playback configured");
     }
 
     @Override
     public void onPause() {
         super.onPause();
+        DeveloperDiagnostics.record("Activity paused");
         keepWebPlaybackRunning();
     }
 
     @Override
     public void onStop() {
         super.onStop();
+        DeveloperDiagnostics.record("Activity stopped");
         keepWebPlaybackRunning();
     }
 
@@ -138,6 +148,56 @@ public class MainActivity extends BridgeActivity {
     }
 }
 `;
+
+const diagnostics = `package ${appId};
+
+import android.os.Build;
+import android.content.pm.PackageInfo;
+import android.webkit.WebView;
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.util.ArrayDeque;
+
+@CapacitorPlugin(name = "DeveloperDiagnostics")
+public class DeveloperDiagnostics extends Plugin {
+    private static final ArrayDeque<JSObject> events = new ArrayDeque<>();
+    private static int sequence = 0;
+    public static synchronized void record(String message) {
+        JSObject event = new JSObject();
+        event.put("id", ++sequence);
+        event.put("message", message);
+        events.addLast(event);
+        while (events.size() > 100) events.removeFirst();
+    }
+    @PluginMethod
+    public void read(PluginCall call) {
+        int after = call.getInt("after", 0);
+        JSArray entries = new JSArray();
+        synchronized (DeveloperDiagnostics.class) {
+            for (JSObject event : events) {
+                if (event.optInt("id") > after) entries.put(event);
+            }
+        }
+        JSObject result = new JSObject();
+        result.put("entries", entries);
+        result.put("android", Build.VERSION.RELEASE);
+        result.put("sdk", Build.VERSION.SDK_INT);
+        try {
+            PackageInfo webview = WebView.getCurrentWebViewPackage();
+            result.put("webview", webview == null ? "unknown" : webview.versionName);
+        } catch (Exception e) { result.put("webview", "unknown"); }
+        try {
+            result.put("app", getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0).versionName);
+        } catch (Exception e) { result.put("app", "unknown"); }
+        call.resolve(result);
+    }
+}
+`;
+fs.writeFileSync(path.join(packagePath, "DeveloperDiagnostics.java"), diagnostics, "utf8");
 
 const layout = `<?xml version="1.0" encoding="utf-8"?>
 <androidx.coordinatorlayout.widget.CoordinatorLayout
@@ -191,3 +251,5 @@ if (fs.existsSync(configXmlPath)) {
 }
 
 console.log("Configured Android WebView and foreground media playback support.");
+
+console.log("DeveloperDiagnostics native plugin generated and registered in MainActivity.");
