@@ -7,7 +7,7 @@ A responsive YouTube-based music player with playlists, synchronized lyrics, tra
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Open_Player-005495?style=for-the-badge&logo=youtube)](https://jacob7179.github.io/YouTube-Music-Player-Web/)
 [![License](https://img.shields.io/github/license/Jacob7179/YouTube-Music-Player-Web?style=for-the-badge)](LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/Jacob7179/YouTube-Music-Player-Web?style=for-the-badge)](https://github.com/Jacob7179/YouTube-Music-Player-Web/stargazers)
-[![Android](https://img.shields.io/badge/Android-Capacitor_7-3DDC84?style=for-the-badge&logo=android&logoColor=white)](android_build/README-APK.md)
+[![Android](https://img.shields.io/badge/Android-Capacitor_9-3DDC84?style=for-the-badge&logo=android&logoColor=white)](android_build/README-APK.md)
 
 [Live Website](https://jacob7179.github.io/YouTube-Music-Player-Web/) · [Report a Bug](https://github.com/Jacob7179/YouTube-Music-Player-Web/issues) · [Android Build Guide](android_build/README-APK.md) · [Version](VERSION.md)
 
@@ -65,6 +65,7 @@ https://jacob7179.github.io/YouTube-Music-Player-Web/?add_song=YOUTUBE_VIDEO_LIN
 ### Lyrics and translation
 
 - Synchronized and plain lyrics support
+- The first synchronized lyric is highlighted only when its adjusted timestamp is reached
 - Click a synchronized lyric line to seek to that timestamp
 - Per-song lyrics timing offset
 - Lyrics translation with cancellation of stale requests when the song changes
@@ -95,10 +96,15 @@ https://jacob7179.github.io/YouTube-Music-Player-Web/?add_song=YOUTUBE_VIDEO_LIN
 - Capacitor Android wrapper with native file picker, filesystem, sharing, and media-session plugins
 - Android notification, lock-screen, headset, and background-playback support where the device permits it
 - Android notification keeps the playlist position and app name visible without refreshing playback time every second
+- Android MediaSession seek forward/backward by 30 seconds (system button icons may differ)
+- Explicit Play/Pause notification action compatibility patch for Android 12
+- Android-only Developer Console, available directly in Settings without a toggle
+- Console supports JavaScript logs and commands, filtering, copying/exporting logs, LocalStorage management, app-specific native diagnostics, and Light/Dark/Auto themes
 - Wired-earphone center-button controls in the patched Android build:
   - 1 tap: play or pause
   - 2 taps: next song
   - 3 taps: previous song
+- Headset and background playback behavior depends on device and plugin support; the restored multi-tap controls require physical-device testing.
 
 ## Technology
 
@@ -110,7 +116,7 @@ https://jacob7179.github.io/YouTube-Music-Player-Web/?add_song=YOUTUBE_VIDEO_LIN
 | Search | YouTube Data API v3 |
 | Storage | Browser `localStorage` |
 | Web deployment | GitHub Pages / Vercel |
-| Android | Capacitor 7, Gradle, Java 21, Android SDK 35 |
+| Android | Capacitor 9, Gradle 9.8.2 (BIN), Java 21, Android SDK 37.0 |
 
 ## Quick Start
 
@@ -228,13 +234,19 @@ cd android_build
 .\build.bat
 ```
 
-The script prepares portable Node.js, Java JDK 21, and Android SDK 35 tools when required, restores locked npm dependencies, generates the Android last-updated date, synchronizes Capacitor, applies the Android media-session and native splash-screen configuration, writes the configured Android version, and builds a debug APK.
+Choose the build type before compilation:
 
-Generated APK:
+1. **Debug APK** — signed with the Android development key.
+2. **Release APK** — select your existing `.jks` or `.keystore` file, enter the key alias and masked passwords, then build. The script signs and verifies the APK automatically after compilation.
 
-```text
-android_build/android/app/build/outputs/apk/debug/app-debug.apk
-```
+Successful builds exit automatically; failed builds pause so the error can be reviewed. The script prepares Node.js 24+, Java JDK 21, Android SDK Platform 37.0 and Build Tools 37.0.0 when needed, synchronizes Capacitor 9, and applies the native patches. Gradle uses the smaller binary distribution with a 120-second download timeout.
+
+| Build type | APK output (relative to repository root) |
+|---|---|
+| Debug | `android_build/android/app/build/outputs/apk/debug/app-debug.apk` |
+| Signed release | `android_build/android/app/build/outputs/apk/release/app-release-signed.apk` |
+
+Intended Android configuration: minimum Android 8.0 (API 26), target Android 17 (API 37), compile SDK 37. No explicit maximum installation SDK is documented. End-to-end build and device compatibility require verification.
 
 See [android_build/README-APK.md](android_build/README-APK.md) for:
 
@@ -244,7 +256,7 @@ See [android_build/README-APK.md](android_build/README-APK.md) for:
 - Android icons and splash resources
 - Native import/export
 - Background playback
-- Media controls and earphone multi-click behavior
+- Media controls and Developer Console
 - Common Gradle, Java, and Android SDK errors
 
 ## Usage
@@ -259,7 +271,7 @@ See [android_build/README-APK.md](android_build/README-APK.md) for:
 
 ## Advanced Console Commands
 
-Open the browser developer console to use these optional commands.
+Open the browser developer console, or **Settings → Developer Console** in the Android app, to use these optional commands.
 
 ### Adjust the current song's lyric timing
 
@@ -315,7 +327,9 @@ YouTube-Music-Player-Web/
 │  │  ├─ configure-android-background-playback.js
 │  │  ├─ generate-build-date.js     Stable Android last-updated date
 │  │  ├─ patch-media-session-plugin.js
-│  │  └─ configure-android-splash.js
+│  │  ├─ configure-android-splash.js
+│  │  └─ sign-release-apk.ps1       Early signing prompts and APK verification
+│  ├─ www/                         Android web assets and developer console
 │  └─ README-APK.md                 Detailed Android documentation
 ├─ api/
 │  └─ getApiKey.js                  Vercel API-key endpoint
@@ -330,6 +344,13 @@ YouTube-Music-Player-Web/
 ```
 
 ## Recent Implementation Notes
+
+- Synchronized lyrics remain unhighlighted before the first adjusted timestamp.
+- Android MediaSession seek actions use ±30 seconds; Android 12 notification Play/Pause actions use explicit intents.
+- The Capacitor 9 MediaSession patch restores wired-earphone triple-tap navigation with a 500 ms inter-tap window; the third press triggers the previous song immediately.
+- The Android Developer Console is always accessible in Settings and follows the application theme.
+- The Android build uses aligned Capacitor 9 dependencies, SDK 37.0 and the Gradle BIN distribution.
+- Release signing credentials are collected before compilation; successful builds exit without a pause.
 
 - The last selected playlist item is stored and restored on the next launch without starting playback automatically.
 - When playlist search is active, previous, next, autoplay, and media-control navigation remain inside the filtered results.

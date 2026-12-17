@@ -48,12 +48,91 @@ function patchNotificationPlayPause(file) {
 }
 patchNotificationPlayPause(serviceJavaFile);
 
-// This source patch was written for the 7.x native implementation only.
+// Patch headset gestures independently of the legacy wake-lock changes.
+function patchModernHeadset() {
+  let service = fs.readFileSync(serviceJavaFile, "utf8");
+  let callback = fs.readFileSync(callbackJavaFile, "utf8");
+  const marker = "YTMP_HEADSET_TRIPLE_TAP_V1";
+  if (callback.includes(marker)) {
+    if (!service.includes("new MediaSessionCallback(plugin, mediaSession)")) {
+      throw new Error("Headset callback registration missing; reinstall MediaSession plugin.");
+    }
+    console.log("Media Session: triple-tap patch already applied.");
+    return;
+  }
+  const registration = /new MediaSessionCallback\(\s*plugin\s*\)/;
+  const constructor = /MediaSessionCallback\(MediaSessionPlugin plugin\)\s*\{\s*this\.plugin\s*=\s*plugin;\s*\}/;
+  if (!registration.test(service) || !constructor.test(callback) ||
+      callback.includes("onMediaButtonEvent(") ||
+      !callback.includes("extends MediaSessionCompat.Callback") ||
+      !["onPlay", "onPause", "onSkipToPrevious", "onSkipToNext"].every(n => callback.includes("void " + n + "("))) {
+    throw new Error("Unsupported MediaSession source for triple-tap patch; inspect installed plugin before building.");
+  }
+  service = service.replace(registration, "new MediaSessionCallback(plugin, mediaSession)");
+  callback = callback.replace(constructor, `// YTMP_HEADSET_TRIPLE_TAP_V1
+    private final MediaSessionCompat headsetSession;
+    private final android.os.Handler headsetHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static final long HEADSET_TAP_WINDOW_MS = 500L;
+    private int headsetTaps = 0;
+    private final Runnable resolveHeadsetTaps = this::dispatchHeadsetTaps;
+
+    private void dispatchHeadsetTaps() {
+        int taps = headsetTaps;
+        headsetTaps = 0;
+        if (taps == 0 || !headsetSession.isActive()) return;
+        if (taps == 1) {
+            android.support.v4.media.session.PlaybackStateCompat state = headsetSession.getController().getPlaybackState();
+            int value = state == null ? 0 : state.getState();
+            if (value == android.support.v4.media.session.PlaybackStateCompat.STATE_PLAYING ||
+                value == android.support.v4.media.session.PlaybackStateCompat.STATE_BUFFERING) {
+                onPause();
+            } else {
+                onPlay();
+            }
+        } else if (taps == 2) {
+            onSkipToNext();
+        } else if (taps == 3) {
+            onSkipToPrevious();
+        }
+    }
+
+    MediaSessionCallback(MediaSessionPlugin plugin, MediaSessionCompat session) {
+        this.plugin = plugin;
+        this.headsetSession = session;
+    }
+
+    @Override
+    public boolean onMediaButtonEvent(android.content.Intent intent) {
+        if (intent == null || !android.content.Intent.ACTION_MEDIA_BUTTON.equals(intent.getAction())) {
+            return super.onMediaButtonEvent(intent);
+        }
+        android.view.KeyEvent event = intent.getParcelableExtra(android.content.Intent.EXTRA_KEY_EVENT);
+        if (event == null) return super.onMediaButtonEvent(intent);
+        int code = event.getKeyCode();
+        if (code != android.view.KeyEvent.KEYCODE_HEADSETHOOK &&
+            code != android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+            return super.onMediaButtonEvent(intent);
+        }
+        if (event.getAction() != android.view.KeyEvent.ACTION_DOWN || event.getRepeatCount() != 0) return true;
+        headsetHandler.removeCallbacks(resolveHeadsetTaps);
+        headsetTaps++;
+        if (headsetTaps == 3) {
+            resolveHeadsetTaps.run();
+        } else {
+            headsetHandler.postDelayed(resolveHeadsetTaps, HEADSET_TAP_WINDOW_MS);
+        }
+        return true;
+    }`);
+  fs.writeFileSync(serviceJavaFile, service, "utf8");
+  fs.writeFileSync(callbackJavaFile, callback, "utf8");
+  console.log("Media Session: restored wired headset 1/2/3-tap controls.");
+}
+
 const pluginPackage = path.join(__dirname, "..", "node_modules", "@capgo", "capacitor-media-session", "package.json");
 if (fs.existsSync(pluginPackage)) {
   const version = JSON.parse(fs.readFileSync(pluginPackage, "utf8")).version;
   if (!version.startsWith("7.")) {
-    console.warn(`Media Session ${version}: notification compatibility patch checked; legacy headset/wake-lock patch skipped.`);
+    patchModernHeadset();
     process.exit(0);
   }
 }
