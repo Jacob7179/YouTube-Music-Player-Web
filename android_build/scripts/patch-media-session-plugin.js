@@ -1,6 +1,17 @@
 const fs = require("fs");
 const path = require("path");
 
+// This source patch was written for the 7.x native implementation only.
+const pluginPackage = path.join(__dirname, "..", "node_modules", "@capgo", "capacitor-media-session", "package.json");
+if (fs.existsSync(pluginPackage)) {
+  const version = JSON.parse(fs.readFileSync(pluginPackage, "utf8")).version;
+  if (!version.startsWith("7.")) {
+    console.warn(`Media Session ${version}: using upstream implementation; legacy headset/wake-lock patch requires revalidation.`);
+    process.exit(0);
+  }
+}
+
+
 const pluginJavaDir = path.join(
   __dirname,
   "..",

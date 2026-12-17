@@ -51,9 +51,9 @@ echo ==========================================
 echo Checking Node.js / npm...
 echo ==========================================
 
-where npm >nul 2>&1
+node -e "process.exit(Number(process.versions.node.split('.')[0]) < 24 ? 1 : 0)" >nul 2>&1
 if errorlevel 1 (
-    echo npm not found.
+    echo Node.js 24 or newer is required.
     echo Using portable Node.js inside this project...
 
     set "TOOLS_DIR=%~dp0tools"
@@ -61,7 +61,8 @@ if errorlevel 1 (
     set "LOCAL_NODE_EXE=%~dp0tools\nodejs\node.exe"
     set "LOCAL_NPM_CMD=%~dp0tools\nodejs\npm.cmd"
 
-    if not exist "!LOCAL_NPM_CMD!" (
+    "!LOCAL_NODE_EXE!" -e "process.exit(Number(process.versions.node.split('.')[0]) < 24 ? 1 : 0)" >nul 2>&1
+    if errorlevel 1 (
         echo.
         echo ==========================================
         echo Downloading latest Node.js LTS portable ZIP...
@@ -109,6 +110,14 @@ echo.
 echo ==========================================
 echo Installing Node.js dependencies...
 echo ==========================================
+
+REM Reconcile the old lockfile with the upgraded manifest before npm ci.
+node -e "const p=require('./package.json');const l=require('./package-lock.json').packages[''];for(const g of ['dependencies','devDependencies'])for(const [k,v] of Object.entries(p[g]||{}))if((l[g]||{})[k]!==v)process.exit(1)" >nul 2>&1
+if errorlevel 1 (
+    call npm install --package-lock-only --ignore-scripts --registry=https://registry.npmjs.org/
+    if errorlevel 1 goto :error
+    if exist "node_modules\.ytmp-package-lock-sha256" del /q "node_modules\.ytmp-package-lock-sha256"
+)
 
 REM Reinstall when node_modules is missing, incomplete, or was created
 REM from a different package-lock.json.
@@ -194,7 +203,7 @@ call node scripts\patch-media-session-plugin.js
 if errorlevel 1 goto :error
 
 REM ------------------------------------------------------------
-REM Download and use portable Java JDK 21 for Capacitor 7.
+REM Download and use portable Java JDK 21 for Capacitor 9.
 REM Installs into:
 REM android_build\tools\jdk-21
 REM ------------------------------------------------------------
@@ -256,8 +265,8 @@ REM ------------------------------------------------------------
 set "NEED_SDK_INSTALL=0"
 
 if not exist "%~dp0android-sdk\platform-tools\adb.exe" set "NEED_SDK_INSTALL=1"
-if not exist "%~dp0android-sdk\platforms\android-35\android.jar" set "NEED_SDK_INSTALL=1"
-if not exist "%~dp0android-sdk\build-tools\35.0.0\aapt2.exe" set "NEED_SDK_INSTALL=1"
+if not exist "%~dp0android-sdk\platforms\android-37.0\android.jar" set "NEED_SDK_INSTALL=1"
+if not exist "%~dp0android-sdk\build-tools\37.0.0\aapt2.exe" set "NEED_SDK_INSTALL=1"
 
 if "%NEED_SDK_INSTALL%"=="1" (
     echo.
@@ -270,6 +279,7 @@ if "%NEED_SDK_INSTALL%"=="1" (
 
     if not exist "!SDK_DIR!\cmdline-tools" mkdir "!SDK_DIR!\cmdline-tools"
 
+    if not exist "!SDKMANAGER!" (
     powershell -NoProfile -ExecutionPolicy Bypass -Command ^
         "$ErrorActionPreference='Stop';" ^
         "$sdk='!SDK_DIR!';" ^
@@ -282,6 +292,7 @@ if "%NEED_SDK_INSTALL%"=="1" (
         "Remove-Item 'cmdline-tools.zip' -Force;"
 
     if errorlevel 1 goto :error
+    )
 
     if not exist "!SDKMANAGER!" (
         echo.
@@ -295,7 +306,7 @@ if "%NEED_SDK_INSTALL%"=="1" (
     echo Accepting Android SDK licenses...
     echo ==========================================
 
-    cmd /c "for /l %%i in (1,1,100) do @echo y" | call "!SDKMANAGER!" --sdk_root="!SDK_DIR!" --licenses
+    call "!SDKMANAGER!" --sdk_root="!SDK_DIR!" --licenses
     if errorlevel 1 goto :error
 
     echo.
@@ -303,10 +314,18 @@ if "%NEED_SDK_INSTALL%"=="1" (
     echo Installing Android SDK packages...
     echo ==========================================
 
-    call "!SDKMANAGER!" --sdk_root="!SDK_DIR!" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+    call "!SDKMANAGER!" --sdk_root="!SDK_DIR!" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
     if errorlevel 1 goto :error
 
     echo.
+    if not exist "!SDK_DIR!\platforms\android-37.0\android.jar" (
+        echo ERROR: Android API 37.0 platform installation incomplete.
+        goto :error
+    )
+    if not exist "!SDK_DIR!\build-tools\37.0.0\aapt2.exe" (
+        echo ERROR: Android Build Tools 37.0.0 installation incomplete.
+        goto :error
+    )
     echo Android SDK installed successfully:
     echo !SDK_DIR!
 )
@@ -432,8 +451,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
     "$ErrorActionPreference='Stop';" ^
     "$path='%APP_BUILD_GRADLE%';" ^
     "$content=Get-Content -LiteralPath $path -Raw;" ^
-    "$versionCodePattern='(?m)^(\s*)versionCode\s+\d+\s*$';" ^
-    "$versionNamePattern='(?m)^(\s*)versionName\s+.+$';" ^
+    "$versionCodePattern='(?m)^(\s*)versionCode\s*(?:=\s*)?\d+\s*$';" ^
+    "$versionNamePattern='(?m)^(\s*)versionName\s*(?:=\s*)?.+$';" ^
     "if(-not [regex]::IsMatch($content,$versionCodePattern)){ throw 'versionCode was not found in android\app\build.gradle.' };" ^
     "if(-not [regex]::IsMatch($content,$versionNamePattern)){ throw 'versionName was not found in android\app\build.gradle.' };" ^
     "$content=[regex]::Replace($content,$versionCodePattern,'${1}versionCode %ANDROID_VERSION_CODE%',1);" ^
@@ -612,6 +631,11 @@ if errorlevel 2 (set "BUILD_SIGNED_RELEASE=1") else (set "BUILD_SIGNED_RELEASE=0
 
 echo.
 cd /d "%~dp0android"
+
+REM Use the smaller Gradle binary distribution for every regenerated Android build.
+echo Configuring Gradle binary distribution...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $p='gradle/wrapper/gradle-wrapper.properties'; $s=[IO.File]::ReadAllText($p); $s=[regex]::Replace($s,'(?m)^(distributionUrl=.*)-all\.zip','$1-bin.zip'); if($s -notmatch '(?m)^distributionUrl=.*-bin\.zip'){ throw 'Gradle binary distribution URL not found' }; if($s -match '(?m)^networkTimeout='){ $s=[regex]::Replace($s,'(?m)^networkTimeout=.*','networkTimeout=120000') } else { $s=$s.TrimEnd()+[Environment]::NewLine+'networkTimeout=120000'+[Environment]::NewLine }; [IO.File]::WriteAllText($p,$s,[Text.UTF8Encoding]::new($false))"
+if errorlevel 1 goto :error
 
 REM Stop any Gradle daemon that was started with an older Java version.
 call gradlew.bat --stop >nul 2>&1
